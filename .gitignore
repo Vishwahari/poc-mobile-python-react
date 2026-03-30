@@ -2,12 +2,13 @@
 __pycache__/
 *.pyc
 *.db
-app.db
-cloudflared.exe
 .env
+venv/
 
-# Mobile App (Capacitor)
-mobile-app/node_modules/
-mobile-app/dist/
-mobile-app/android/
-mobile-app/.gradle/
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
