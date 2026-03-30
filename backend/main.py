@@ -115,20 +115,26 @@ app = FastAPI(
 # Allow all origins — required for Capacitor (Android/iOS) and web access
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://localhost:5173", "*"],  # Allow Vite dev server and others
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-# ── Serve Frontend (static HTML/CSS/JS) ─────────────────────
+# ── Serve Frontend ──────────────────────────────────────────
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
-# Mount static files (CSS, JS)
+# Mount static files
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+@app.get("/", response_class=HTMLResponse)
+def root():
+    """Serve the React app."""
+    index_path = os.path.join(STATIC_DIR, "index.html")
+    with open(index_path, "r", encoding="utf-8") as f:
+        return f.read()
+
 
 
 # ── Auth Routes ─────────────────────────────────────────────
@@ -240,15 +246,6 @@ def delete_item(
     db.commit()
     return {"status": "deleted", "id": item_id}
 
-
-# ── Serve index.html at root ────────────────────────────────
-
-@app.get("/", response_class=HTMLResponse)
-def serve_frontend():
-    """Serve the TaskFlow web app."""
-    index_path = os.path.join(STATIC_DIR, "index.html")
-    with open(index_path, "r", encoding="utf-8") as f:
-        return f.read()
 
 
 # ── Run Server ──────────────────────────────────────────────
