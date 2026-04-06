@@ -4,3 +4,4 @@ sqlalchemy
 pydantic
 python-jose[cryptography]
 bcrypt
+psycopg2-binary

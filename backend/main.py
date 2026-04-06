@@ -30,7 +30,7 @@ from auth import (
     create_access_token,
     get_current_user,
 )
-from schemas import LoginRequest, LoginResponse, ItemCreate, ItemResponse
+from schemas import LoginRequest, LoginResponse, ItemCreate, ItemResponse, UserResponse
 
 
 # ── Database Dependency ─────────────────────────────────────
@@ -58,39 +58,47 @@ def initialize_database():
         if not admin:
             admin = User(
                 username="admin",
-                hashed_password=hash_password("password123")
+                hashed_password=hash_password("password123"),
+                role="admin"
             )
             db.add(admin)
-            db.commit()
-            db.refresh(admin)
-            print("[OK] Created admin user (admin / password123)")
 
-            # Seed sample items for the admin user
+        # Create member1 user if not exists
+        member1 = db.query(User).filter(User.username == "member1").first()
+        if not member1:
+            member1 = User(
+                username="member1",
+                hashed_password=hash_password("password123"),
+                role="member"
+            )
+            db.add(member1)
+
+        db.commit()
+        db.refresh(admin)
+
+        # Seed sample items if they don't exist
+        if db.query(Item).count() == 0:
             sample_items = [
                 Item(
-                    name="TaskFlow App",
-                    description="Mobile app built with Python + React",
+                    name="Testing 1",
+                    description="First test task description",
                     status="Active",
-                    owner_id=admin.id
+                    owner_id=admin.id,
+                    assignee_id=member1.id,
+                    comments="Assigned to test member"
                 ),
                 Item(
-                    name="Python Backend",
-                    description="FastAPI server for data processing",
-                    status="Active",
-                    owner_id=admin.id
-                ),
-                Item(
-                    name="Database Setup",
-                    description="SQLite + SQLAlchemy integration",
+                    name="Testing 2",
+                    description="Second test task description",
                     status="Pending",
                     owner_id=admin.id
-                ),
+                )
             ]
             db.add_all(sample_items)
             db.commit()
             print(f"[OK] Seeded {len(sample_items)} sample items")
         else:
-            print("[OK] Admin user already exists")
+            print("[OK] Database already contains items, skipping sample items")
     finally:
         db.close()
 
@@ -160,10 +168,11 @@ def login(data: LoginRequest, db: Session = Depends(get_db)):
     # Create JWT token with user info
     token = create_access_token({
         "sub": user.username,
-        "user_id": user.id
+        "user_id": user.id,
+        "role": user.role
     })
 
-    return LoginResponse(token=token, username=user.username)
+    return LoginResponse(token=token, username=user.username, role=user.role)
 
 
 # ── Item CRUD Routes (Protected) ───────────────────────────
@@ -173,8 +182,11 @@ def get_items(
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Get all items belonging to the current user."""
-    items = db.query(Item).filter(Item.owner_id == current_user["user_id"]).all()
+    """Get all items (Admins see all, Members see assigned only)."""
+    if current_user.get("role") == "admin":
+        items = db.query(Item).all()
+    else:
+        items = db.query(Item).filter(Item.assignee_id == current_user["user_id"]).all()
     return items
 
 
@@ -184,12 +196,17 @@ def create_item(
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Create a new item for the current user."""
+    """Create a new item (Admins only)."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only admins can create items.")
+
     new_item = Item(
         name=item.name,
         description=item.description,
         status=item.status,
-        owner_id=current_user["user_id"]
+        owner_id=current_user["user_id"],
+        assignee_id=item.assignee_id,
+        comments=item.comments
     )
     db.add(new_item)
     db.commit()
@@ -204,11 +221,8 @@ def update_item(
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Update an existing item (must belong to current user)."""
-    db_item = db.query(Item).filter(
-        Item.id == item_id,
-        Item.owner_id == current_user["user_id"]
-    ).first()
+    """Update an existing item."""
+    db_item = db.query(Item).filter(Item.id == item_id).first()
 
     if not db_item:
         raise HTTPException(
@@ -216,9 +230,21 @@ def update_item(
             detail="Item not found"
         )
 
-    db_item.name = item.name
-    db_item.description = item.description
-    db_item.status = item.status
+    if current_user.get("role") == "admin":
+        # Admin can update anything
+        db_item.name = item.name
+        db_item.description = item.description
+        db_item.status = item.status
+        db_item.assignee_id = item.assignee_id
+        db_item.comments = item.comments
+    else:
+        # User can only update if assigned, and only status and comments
+        if db_item.assignee_id != current_user["user_id"]:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are not assigned to this item.")
+        db_item.status = item.status
+        if item.comments is not None:
+            db_item.comments = item.comments
+
     db.commit()
     db.refresh(db_item)
     return db_item
@@ -230,11 +256,11 @@ def delete_item(
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Delete an item (must belong to current user)."""
-    db_item = db.query(Item).filter(
-        Item.id == item_id,
-        Item.owner_id == current_user["user_id"]
-    ).first()
+    """Delete an item (Admins only)."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only admins can delete items.")
+
+    db_item = db.query(Item).filter(Item.id == item_id).first()
 
     if not db_item:
         raise HTTPException(
@@ -245,6 +271,18 @@ def delete_item(
     db.delete(db_item)
     db.commit()
     return {"status": "deleted", "id": item_id}
+
+
+@app.get("/api/users", response_model=list[UserResponse])
+def get_users(
+    current_user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Get all users (Admins only)."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only admins can list users.")
+    users = db.query(User).all()
+    return users
 
 
 

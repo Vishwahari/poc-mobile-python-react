@@ -19,6 +19,7 @@ class LoginResponse(BaseModel):
     """Login response with JWT token."""
     token: str
     username: str
+    role: str
 
 
 # ── Items ───────────────────────────────────────────────────
@@ -28,6 +29,8 @@ class ItemCreate(BaseModel):
     name: str
     description: str
     status: str
+    assignee_id: int | None = None
+    comments: str | None = None
 
 
 class ItemResponse(BaseModel):
@@ -37,6 +40,8 @@ class ItemResponse(BaseModel):
     description: str
     status: str
     owner_id: int
+    assignee_id: int | None = None
+    comments: str | None = None
 
     class Config:
         from_attributes = True  # Allows creating from SQLAlchemy model

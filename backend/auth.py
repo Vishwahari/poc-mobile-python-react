@@ -104,4 +104,8 @@ def get_current_user(
     """
     token = credentials.credentials
     payload = verify_token(token)
-    return {"username": payload.get("sub"), "user_id": payload.get("user_id")}
+    return {
+        "username": payload.get("sub"),
+        "user_id": payload.get("user_id"),
+        "role": payload.get("role")
+    }
